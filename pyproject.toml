@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "promdump"
+version = "0.0.1"
+description = "Export Prometheus metrics to ML-ready Parquet datasets and find what's bloating your Prometheus storage."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [{ name = "Usman Raza" }]
+dependencies = [
+    "typer==0.29.3",
+    "requests==2.32.3",
+    "pandas==2.2.3",
+    "pyarrow==26.0.1",
+]
