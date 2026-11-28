@@ -16,3 +16,6 @@ dependencies = [
     "pandas==2.2.3",
     "pyarrow==26.0.1",
 ]
+
+[project.scripts]
+promdump = "promdump.cli:app"
