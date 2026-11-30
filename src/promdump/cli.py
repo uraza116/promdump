@@ -1,6 +1,7 @@
-import typer
-from typing import Annotated
 from importlib.metadata import version
+from typing import Annotated
+
+import typer
 
 app = typer.Typer()
 
