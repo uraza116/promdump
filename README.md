@@ -7,6 +7,8 @@
 
 **Export Prometheus metrics over any time range into ML-ready Parquet datasets**, for engineers and researchers who want to train models on their monitoring data.
 
+Exports **~548k samples from 525 series in 4.2 s (~130k rows/s)**, and the Parquet file is **26x smaller** than the JSON Prometheus returns ([how this was measured](#performance)).
+
 ![promdump exporting the `up` metric from a local Prometheus and reading the Parquet file with pandas](docs/demo.png)
 
 ## Quick start
@@ -54,6 +56,23 @@ Example output:
 | up | prometheus | localhost:9090 | 2026-11-30 20:27:00+00:00 | 1.0 |
 | up | prometheus | localhost:9090 | 2026-11-30 20:28:00+00:00 | 1.0 |
 
+## Performance
+
+Measured with [`scripts/benchmark.py`](scripts/benchmark.py) on a Windows laptop against a local Prometheus in Docker that monitors itself (`prom/prometheus`, public self-scrape data only). Median of 5 runs, end to end: HTTP fetch, reshaping and Parquet write.
+
+| Query | Range / step | Series | Rows | Export time | Throughput | JSON → Parquet |
+|---|---|---|---|---|---|---|
+| `{__name__=~'prometheus_.+'}` | 6 h / 15 s | 525 | 547,967 | 4.16 s | 131,650 rows/s | 21.5 MB → 0.84 MB (26x smaller) |
+
+Reproduce it against your own Prometheus:
+
+```bash
+pip install -e .
+python scripts/benchmark.py --query "{__name__=~'prometheus_.+'}" --hours 6 --step 15s
+```
+
+Results depend on your machine, network and Prometheus; the series and row counts depend on how long your Prometheus has been running.
+
 ## Install from source
 
 ```bash
@@ -83,6 +102,8 @@ src/promdump/
   prom.py       Prometheus HTTP API client (query_range)
   dataset.py    series → tidy DataFrame → Parquet
 tests/          pytest suite (mocked HTTP, synthetic data)
+scripts/
+  benchmark.py  export speed and size measurement (see Performance)
 Dockerfile      multi-stage image, non-root user
 .github/workflows/
   ci.yml        ruff, format check, pytest, gitleaks on every PR
