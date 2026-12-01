@@ -48,6 +48,12 @@ def export(
     except requests.RequestException as err:
         typer.echo(f"Error: could not query Prometheus at {url}: {err}", err=True)
         raise typer.Exit(code=1) from err
+    skipped = sum(1 for s in series if "values" not in s)
+    if skipped:
+        typer.echo(
+            f"Warning: skipped {skipped} native-histogram series (not supported yet)",
+            err=True,
+        )
     df = series_to_frame(series)
     write_parquet(df, out)
     typer.echo(f"Wrote {len(df)} rows from {len(series)} series to {out}")
