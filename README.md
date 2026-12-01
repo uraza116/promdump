@@ -1,19 +1,60 @@
 # promdump
 
 [![CI](https://github.com/uraza116/promdump/actions/workflows/ci.yml/badge.svg)](https://github.com/uraza116/promdump/actions/workflows/ci.yml)
+[![Docker Image Version](https://img.shields.io/docker/v/usman116/promdump?sort=semver&label=docker)](https://hub.docker.com/r/usman116/promdump)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-Export Prometheus metrics over any time range into ML-ready Parquet datasets, and find the metrics and labels that are bloating your Prometheus storage.
+**Export Prometheus metrics over any time range into ML-ready Parquet datasets**, for engineers and researchers who want to train models on their monitoring data.
 
-> **Status:** early development. `promdump export` works; Docker image and `cardinality` are coming.
+![promdump exporting the `up` metric from a local Prometheus and reading the Parquet file with pandas](docs/demo.png)
 
-## Features
+## Quick start
 
-- `promdump export`: pull a PromQL query over a time range and write a tidy Parquet file (one row per sample, labels as columns, real timestamps and float values), ready for pandas, XGBoost or PyTorch.
-- `promdump cardinality` (planned): rank the metrics and labels with the most time series, so you know what to drop or relabel.
+```bash
+docker run --rm -v "$PWD:/data" usman116/promdump:0.1.0 export \
+  --url http://host.docker.internal:9090 \
+  --query 'rate(prometheus_http_requests_total[5m])' \
+  --start 2026-11-30T00:00:00Z --end 2026-11-30T06:00:00Z --step 60s \
+  --out /data/requests.parquet
+```
 
-## Install (from source)
+The file lands in your current folder. Read it with `pd.read_parquet("requests.parquet")`.
+
+No Prometheus handy? Start one that monitors itself:
+
+```bash
+docker run -d --name prometheus -p 9090:9090 prom/prometheus
+```
+
+## Why
+
+Prometheus is great for dashboards and alerts, but getting its data into an ML workflow is awkward. The HTTP API returns nested JSON with Unix timestamps and values encoded as strings. promdump does the boring part once: it runs a range query and writes a flat, typed table that pandas, XGBoost or PyTorch can read directly.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["promdump export<br/>(Typer CLI)"] -->|"GET /api/v1/query_range"| B[(Prometheus)]
+    B -->|"JSON matrix:<br/>series → [ts, #quot;value#quot;]"| C["series_to_frame()<br/>pandas"]
+    C -->|"one row per sample<br/>labels → columns<br/>UTC datetime, float"| D["write_parquet()<br/>pyarrow"]
+    D --> E[/"output.parquet"/]
+```
+
+| Step | Code | What happens |
+|---|---|---|
+| Query | `prom.py` · `query_range()` | Calls the Prometheus range API with `requests`; fails early with a clear error if the server is unreachable or the query is invalid |
+| Reshape | `dataset.py` · `series_to_frame()` | Flattens every series into rows; label names become columns; Unix seconds become UTC datetimes; string values become floats |
+| Write | `dataset.py` · `write_parquet()` | Saves a compressed, columnar Parquet file that keeps the column types |
+
+Example output:
+
+| `__name__` | `job` | `instance` | `timestamp` | `value` |
+|---|---|---|---|---|
+| up | prometheus | localhost:9090 | 2026-11-30 20:27:00+00:00 | 1.0 |
+| up | prometheus | localhost:9090 | 2026-11-30 20:28:00+00:00 | 1.0 |
+
+## Install from source
 
 ```bash
 git clone https://github.com/uraza116/promdump.git
@@ -21,31 +62,31 @@ cd promdump
 python -m venv .venv
 # Windows: .venv\Scripts\Activate.ps1   macOS/Linux: source .venv/bin/activate
 pip install -e .
+promdump export --query up --start 2026-11-30T00:00:00Z --end 2026-11-30T01:00:00Z --out up.parquet
 ```
 
-## Usage
-
-```bash
-promdump export \
-  --query up \
-  --start 2026-11-30T00:00:00Z \
-  --end 2026-11-30T23:59:00Z \
-  --step 60s \
-  --out up.parquet
-```
+## Options
 
 | Option | Required | Default | Meaning |
 |---|---|---|---|
-| `--query` | yes | | PromQL expression |
-| `--start`, `--end` | yes | | Time range (RFC 3339, e.g. `2026-11-30T00:00:00Z`) |
+| `--query` | yes | | PromQL expression. Use `rate()` for counters. |
+| `--start`, `--end` | yes | | Time range in RFC 3339, e.g. `2026-11-30T00:00:00Z` |
 | `--out` | yes | | Output Parquet file |
 | `--step` | no | `60s` | Time between samples |
-| `--url` | no | `http://localhost:9090` | Prometheus base URL (or set `PROMDUMP_URL`) |
+| `--url` | no | `http://localhost:9090` | Prometheus base URL; can also be set with `PROMDUMP_URL` |
 
-Try it against a local Prometheus:
+## Project layout
 
-```bash
-docker run -d --name prometheus -p 9090:9090 prom/prometheus
+```
+src/promdump/
+  cli.py        Typer app: --version and the export command
+  prom.py       Prometheus HTTP API client (query_range)
+  dataset.py    series → tidy DataFrame → Parquet
+tests/          pytest suite (mocked HTTP, synthetic data)
+Dockerfile      multi-stage image, non-root user
+.github/workflows/
+  ci.yml        ruff, format check, pytest, gitleaks on every PR
+  release.yml   on v* tags: build, Trivy scan, push amd64 + arm64 to Docker Hub
 ```
 
 ## Development
@@ -57,7 +98,15 @@ ruff format --check .
 pytest
 ```
 
-CI runs the same checks, plus a gitleaks secret scan, on every pull request.
+Every pull request runs the same checks in CI, plus a gitleaks secret scan; `main` only accepts changes through pull requests with green checks. Pushing a `v*` tag builds, scans and publishes the Docker image.
+
+## Limitations and future work
+
+- **Long ranges:** a range query is sent as one request, so very long ranges or small steps can hit Prometheus's limit on points per series. Splitting the range into chunks is planned.
+- **No retries:** a brief network error fails the export instead of retrying.
+- **Single file:** output is one Parquet file; partitioned datasets (e.g. by day) are not supported yet.
+- **Image size:** about 840 MB, mostly pandas, pyarrow and numpy.
+- **`promdump cardinality`** (rank the metrics and labels with the most series) is planned, not implemented.
 
 ## License
 
