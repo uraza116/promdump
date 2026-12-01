@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "promdump"
-version = "0.0.1"
+version = "0.1.0"
 description = "Export Prometheus metrics to ML-ready Parquet datasets and find what's bloating your Prometheus storage."
 readme = "README.md"
 license = "MIT"
