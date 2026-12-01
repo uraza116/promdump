@@ -35,3 +35,14 @@ def test_export_reports_connection_error(monkeypatch, tmp_path):
 
     assert result.exit_code == 1
     assert "could not query Prometheus" in result.output
+
+
+def test_export_warns_about_native_histograms(monkeypatch, tmp_path):
+    histogram = {"metric": {"job": "h"}, "histograms": [[1700000000, {}]]}
+    monkeypatch.setattr(cli, "query_range", lambda *args: SERIES + [histogram])
+
+    result = run_export(tmp_path / "up.parquet")
+
+    assert result.exit_code == 0
+    assert "skipped 1 native-histogram series" in result.output
+    assert "Wrote 2 rows from 2 series" in result.output

@@ -103,6 +103,7 @@ Every pull request runs the same checks in CI, plus a gitleaks secret scan; `mai
 ## Limitations and future work
 
 - **Long ranges:** a range query is sent as one request, so very long ranges or small steps can hit Prometheus's limit on points per series. Splitting the range into chunks is planned.
+- **Native histograms:** series that Prometheus returns as native histograms are skipped with a warning; only regular (float) series are exported.
 - **No retries:** a brief network error fails the export instead of retrying.
 - **Single file:** output is one Parquet file; partitioned datasets (e.g. by day) are not supported yet.
 - **Image size:** about 840 MB, mostly pandas, pyarrow and numpy.

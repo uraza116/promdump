@@ -2,11 +2,14 @@ import pandas as pd
 
 
 def series_to_frame(series):
-    """Turn Prometheus series into a tidy table: one row per measurement."""
+    """Turn Prometheus series into a tidy table: one row per measurement.
+
+    Native-histogram series (sent under "histograms" instead of "values") are skipped.
+    """
     rows = []
     for s in series:
         labels = s["metric"]
-        for timestamp, value in s["values"]:
+        for timestamp, value in s.get("values", []):
             rows.append({**labels, "timestamp": timestamp, "value": value})
     if not rows:
         return pd.DataFrame(columns=["timestamp", "value"])

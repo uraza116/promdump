@@ -25,3 +25,10 @@ def test_write_parquet_roundtrip(tmp_path):
     path = tmp_path / "out.parquet"
     write_parquet(df, path)
     pd.testing.assert_frame_equal(pd.read_parquet(path), df)
+
+
+def test_native_histogram_series_are_skipped():
+    series = SERIES + [{"metric": {"job": "h"}, "histograms": [[1700000000, {}]]}]
+    df = series_to_frame(series)
+    assert len(df) == 3
+    assert "h" not in df["job"].tolist()
